@@ -222,3 +222,5 @@ td.num,th.num{font-variant-numeric:tabular-nums}
   table{font-size:11px}
   thead th{background:#f3f3f3;color:#333}
 }
+
+[hidden]{display:none!important}
