@@ -1,5 +1,5 @@
-const CACHE = 'hodory-console-v1';
-const ASSETS = ['./', './index.html', './app.css', './app.js', './core.js', './views.js', './demo.js', './assets/icon.svg', './manifest.webmanifest'];
+const CACHE = 'hodory-console-v2';
+const ASSETS = ['./', './index.html', './app.css', './app.js', './core.js', './views.js', './demo.js', './icon.svg', './icon-192.png', './manifest.webmanifest'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
 });
