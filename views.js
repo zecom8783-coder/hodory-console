@@ -2,6 +2,7 @@ import { store, sb, fmt, esc, $, $$, toast, modal, drawer, workerName, workerByI
   buildSessions, lateMinutes, shiftFor, monthKey, daysInMonth, isWeekend, REQ_KIND, REQ_STATUS, CONFIG, setGeminiKey } from './core.js';
 
 const el = (h) => { const d = document.createElement('div'); d.innerHTML = h.trim(); return d.firstElementChild; };
+const dt = s => s ? String(s).split('-').reverse().join('/') : '—';
 const pill = (t, c) => `<span class="pill ${c}">${esc(t)}</span>`;
 const avatar = (n) => `<span class="avatar">${esc(fmt.initials(n))}</span>`;
 
@@ -110,7 +111,7 @@ export const dashboard = {
           ${pending.slice(0, 6).map(r => {
             const w = workerById(r.worker_id);
             return `<tr><td>${esc(w?.name || '—')}</td><td>${esc(REQ_KIND[r.kind] || r.kind || 'طلب')}</td>
-              <td class="num small">${r.from_day ? esc(r.from_day) : '—'}</td>
+              <td class="num small">${dt(r.from_day)}</td>
               <td class="row-actions"><button class="btn btn-ok btn-sm" data-approve="${r.id}">قبول</button>
               <button class="btn btn-bad btn-sm" data-reject="${r.id}">رفض</button></td></tr>`;
           }).join('')}
@@ -129,7 +130,7 @@ export const dashboard = {
   },
   mount(root) {
     $$('[data-go]', root).forEach(b => b.onclick = () => { location.hash = '#/' + b.dataset.go; });
-    $$('[data-approve]', root).forEach(b => b.onclick = () => decide(b.dataset.approve, 'accepted'));
+    $$('[data-approve]', root).forEach(b => b.onclick = () => decide(b.dataset.approve, 'approved'));
     $$('[data-reject]', root).forEach(b => b.onclick = () => decide(b.dataset.reject, 'rejected'));
   }
 };
@@ -138,12 +139,12 @@ async function decide(id, status) {
   const r = store.requests.find(x => x.id === id);
   if (!r) return;
   const w = workerById(r.worker_id);
-  const label = status === 'accepted' ? 'قبول' : 'رفض';
+  const label = status === 'approved' ? 'قبول' : 'رفض';
   const m = modal({
     title: label + ' الطلب',
     body: `<p>${label} طلب <b>${esc(REQ_KIND[r.kind] || 'طلب')}</b> للموظف <b>${esc(w?.name || '—')}</b>؟</p>
-      ${r.from_day ? `<p class="small muted">من ${esc(r.from_day)}${r.to_day && r.to_day !== r.from_day ? ' إلى ' + esc(r.to_day) : ''}</p>` : ''}`,
-    footer: `<button class="btn btn-ghost" data-c>إلغاء</button><button class="btn ${status === 'accepted' ? 'btn-ok' : 'btn-bad'}" data-ok>${label}</button>`
+      ${r.from_day ? `<p class="small muted">من ${dt(r.from_day)}${r.to_day && r.to_day !== r.from_day ? ' إلى ' + dt(r.to_day) : ''}</p>` : ''}`,
+    footer: `<button class="btn btn-ghost" data-c>إلغاء</button><button class="btn ${status === 'approved' ? 'btn-ok' : 'btn-bad'}" data-ok>${label}</button>`
   });
   m.root.querySelector('[data-c]').onclick = m.close;
   m.root.querySelector('[data-ok]').onclick = async (ev) => {
@@ -313,7 +314,7 @@ function openWorker(id) {
     <div class="card" style="padding:14px">
       <div class="card-h" style="margin-bottom:10px"><h3 style="font-size:14px">آخر أيام الحضور</h3></div>
       ${recent.length ? `<table><thead><tr><th>اليوم</th><th>حضور</th><th>انصراف</th><th>المدة</th></tr></thead><tbody>
-        ${recent.map(s => `<tr><td class="small">${esc(s.day)}</td><td class="num">${s.inTs ? fmt.time(s.inTs) : '—'}</td>
+        ${recent.map(s => `<tr><td class="small">${dt(s.day)}</td><td class="num">${s.inTs ? fmt.time(s.inTs) : '—'}</td>
           <td class="num">${s.outTs ? fmt.time(s.outTs) : '—'}</td><td class="num">${s.mins != null ? fmt.dur(s.mins) : '—'}</td></tr>`).join('')}
       </tbody></table>` : emptyState('مفيش سجلات لسه', '📅')}
     </div>
@@ -321,7 +322,7 @@ function openWorker(id) {
       <div class="card-h" style="margin-bottom:10px"><h3 style="font-size:14px">الطلبات</h3></div>
       ${reqs.length ? `<table><thead><tr><th>النوع</th><th>التاريخ</th><th>الحالة</th></tr></thead><tbody>
         ${reqs.map(r => { const s = REQ_STATUS[r.status || 'pending'] || { t: r.status, c: 'mute' };
-          return `<tr><td>${esc(REQ_KIND[r.kind] || r.kind || 'طلب')}</td><td class="small">${esc(r.from_day || '—')}</td>
+          return `<tr><td>${esc(REQ_KIND[r.kind] || r.kind || 'طلب')}</td><td class="small">${dt(r.from_day)}</td>
             <td>${pill(s.t, s.c)}</td></tr>`; }).join('')}
       </tbody></table>` : emptyState('مفيش طلبات', '📝')}
     </div>`;
@@ -502,7 +503,7 @@ export const requests = {
             const w = workerById(r.worker_id);
             const s = REQ_STATUS[r.status || 'pending'] || { t: r.status || '—', c: 'mute' };
             const period = r.from_day
-              ? (r.to_day && r.to_day !== r.from_day ? `${esc(r.from_day)} ← ${esc(r.to_day)}` : esc(r.from_day))
+              ? (r.to_day && r.to_day !== r.from_day ? `${dt(r.from_day)} ← ${dt(r.to_day)}` : dt(r.from_day))
               : (r.start_time ? `${esc(r.start_time)} — ${esc(r.end_time || '')}` : '—');
             const pending = (r.status || 'pending') === 'pending';
             return `<tr>
@@ -523,7 +524,7 @@ export const requests = {
   },
   mount(root) {
     $$('[data-tab]', root).forEach(b => b.onclick = () => { requests.state.tab = b.dataset.tab; document.dispatchEvent(new CustomEvent('rerender')); });
-    $$('[data-approve]', root).forEach(b => b.onclick = () => decide(b.dataset.approve, 'accepted'));
+    $$('[data-approve]', root).forEach(b => b.onclick = () => decide(b.dataset.approve, 'approved'));
     $$('[data-reject]', root).forEach(b => b.onclick = () => decide(b.dataset.reject, 'rejected'));
   }
 };
