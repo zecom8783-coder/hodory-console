@@ -1,5 +1,5 @@
 import { store, sb, fmt, esc, $, $$, toast, modal, drawer, workerName, workerById, siteName,
-  buildSessions, lateMinutes, shiftFor, monthKey, daysInMonth, isWeekend, REQ_KIND, REQ_STATUS, CONFIG, setGeminiKey } from './core.js?v=106';
+  buildSessions, lateMinutes, shiftFor, monthKey, daysInMonth, isWeekend, REQ_KIND, REQ_STATUS, CONFIG, setGeminiKey } from './core.js';
 
 const el = (h) => { const d = document.createElement('div'); d.innerHTML = h.trim(); return d.firstElementChild; };
 const dt = s => s ? String(s).split('-').reverse().join('/') : '—';
