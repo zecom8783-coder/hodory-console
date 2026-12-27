@@ -903,6 +903,52 @@ function reconcileCsv(text, filename, ym) {
   return { file: filename, matched, unmatched: rows.length - matched, totalDiff: Math.round(totalDiff), rows };
 }
 
+function payslipFor(workerId, ym = payroll.state.ym) {
+  const row = payroll.calc(ym).find(r => r.w.id === workerId);
+  if (!row) return toast('مفيش بيانات راتب للموظف ده في الشهر ده', true);
+  printPayslip(row, ym);
+}
+
+function printPayslip(r, ym) {
+  const area = document.getElementById('print-area');
+  const rules = payrollRules();
+  const line = (k, v, strong) => `<tr><td>${esc(k)}</td><td class="num" style="${strong ? 'font-weight:800' : ''}">${v}</td></tr>`;
+  const demoMark = store.demo
+    ? '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none"><span style="transform:rotate(-24deg);font-size:64px;font-weight:900;color:rgba(163,22,42,.12);letter-spacing:4px">نسخة تجريبية</span></div>'
+    : '';
+  area.innerHTML = `
+    <div class="ps" style="position:relative">${demoMark}
+      <div class="ps-head">
+        <div><div class="ps-co">${esc(store.company?.name || 'حضوري')}</div>
+          <div class="ps-sub">قسيمة راتب — ${esc(fmt.monthLabel(ym))}</div></div>
+        <div class="ps-logo">حضوري</div>
+      </div>
+      <table class="ps-info"><tbody>
+        <tr><td>الموظف: <b>${esc(r.w.name)}</b></td><td>الكود: <b>${esc(r.w.code || '—')}</b></td></tr>
+        <tr><td>الوظيفة: <b>${esc(r.w.trade || '—')}</b></td><td>الموقع: <b>${esc(siteName(r.w.site_id))}</b></td></tr>
+      </tbody></table>
+      <div class="ps-cols">
+        <table class="ps-tab"><thead><tr><th colspan="2">المستحقات</th></tr></thead><tbody>
+          ${line('الأجر الشهري', fmt.money(r.wage))}
+          ${line('أيام الحضور', fmt.num(r.days))}
+          ${line('أيام الإجازة', fmt.num(r.leaveDays))}
+        </tbody></table>
+        <table class="ps-tab"><thead><tr><th colspan="2">الاستقطاعات</th></tr></thead><tbody>
+          ${line('خصم الغياب (' + fmt.num(r.absent) + ' يوم)', r.absenceDed ? '-' + fmt.money(r.absenceDed) : '—')}
+          ${line('خصم التأخير', r.lateDed ? '-' + fmt.money(r.lateDed) : '—')}
+          ${line('تأمينات اجتماعية ' + fmt.num(rules.insurance) + '٪', r.insurance ? '-' + fmt.money(r.insurance) : '—')}
+          ${line('ضريبة كسب عمل', r.tax ? '-' + fmt.money(r.tax) : '—')}
+        </tbody></table>
+      </div>
+      <table class="ps-tab ps-net"><tbody>${line('الصافي المستحق', fmt.money(r.net), true)}</tbody></table>
+      <p class="ps-note">الحساب على الحضور المسجّل وقواعد الشركة: ${rules.basis === 'workdays' ? 'الأجر ÷ أيام العمل الفعلية' : 'الأجر ÷ ٣٠ يوم'}، والتأخير بأجر الدقيقة${rules.tax ? '، وضريبة كسب العمل' : ''}. راجع الأرقام قبل الصرف.</p>
+      <div class="ps-sign"><div>توقيع الموظف</div><div>توقيع الإدارة</div></div>
+      <div class="ps-foot">صدر من لوحة تحكم حضوري · ${esc(fmt.fullDate(new Date()))}</div>
+    </div>`;
+  window.addEventListener('afterprint', () => { area.innerHTML = ''; }, { once: true });
+  window.print();
+}
+
 function egyptTax(annual) {
   const brackets = [[40000, 0], [55000, 0.10], [70000, 0.15], [200000, 0.20], [400000, 0.225], [1200000, 0.25], [Infinity, 0.275]];
   let prev = 0, tax = 0;
