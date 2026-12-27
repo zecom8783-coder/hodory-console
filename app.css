@@ -250,3 +250,8 @@ td.num,th.num{font-variant-numeric:tabular-nums}
   #print-area{display:block!important}
   @page{margin:12mm}
 }
+
+/* money: sign always sits to the left of the amount */
+.mny{display:inline-flex;flex-direction:row;align-items:baseline;gap:3px;white-space:nowrap}
+.mny i{font-style:normal}
+.mny bdi{unicode-bidi:isolate}

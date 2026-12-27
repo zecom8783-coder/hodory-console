@@ -170,9 +170,10 @@ export const fmt = {
   money(n, plus) {
     if (n == null || isNaN(n)) return '—';
     const v = Math.round(n);
-    const sign = v < 0 ? '\u2212' : (plus && v > 0 ? '+' : '');
+    const neg = v < 0;
+    const sign = neg ? '\u2212' : (plus && v > 0 ? '+' : '');
     const body = new Intl.NumberFormat('ar-EG', { maximumFractionDigits: 0 }).format(Math.abs(v)) + ' ج';
-    return `<bdi dir="ltr">${sign}${body}</bdi>`;
+    return `<span class="mny${neg ? ' neg' : ''}"><i>${sign}</i><bdi dir="ltr">${body}</bdi></span>`;
   },
   num(n) { return new Intl.NumberFormat('ar-EG').format(n ?? 0); },
   initials(name) { const p = (name || '؟').trim().split(/\s+/); return (p[0]?.[0] || '؟') + (p[1]?.[0] || ''); }
