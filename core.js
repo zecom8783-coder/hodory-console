@@ -2,7 +2,7 @@
 export const CONFIG = {
   SUPABASE_URL: 'https://ewhalzrayidokghwlzlz.supabase.co',
   SUPABASE_KEY: 'sb_publishable_Q8uPcQXme4GmEiJAhoibNQ_uqf0sxsm',
-  VERSION: '1.0.3',
+  VERSION: '1.0.4',
   STORE: 'zecom8783-coder.github.io'
 };
 
