@@ -663,6 +663,16 @@ export const PAYROLL_DEFAULT = {
   overtime: 1.5,
   restDay: 2
 };
+export function numFromText(v) {
+  const map = { '\u0660': '0', '\u0661': '1', '\u0662': '2', '\u0663': '3', '\u0664': '4', '\u0665': '5', '\u0666': '6', '\u0667': '7', '\u0668': '8', '\u0669': '9',
+    '\u06F0': '0', '\u06F1': '1', '\u06F2': '2', '\u06F3': '3', '\u06F4': '4', '\u06F5': '5', '\u06F6': '6', '\u06F7': '7', '\u06F8': '8', '\u06F9': '9' };
+  const s = String(v == null ? '' : v).replace(/[\u0660-\u0669\u06F0-\u06F9]/g, d => map[d] || d);
+  const cleaned = s.replace(/[^0-9.\-\u2212]/g, '').replace(/\u2212/g, '-');
+  if (!cleaned || cleaned === '-' || cleaned === '.') return null;
+  const n = Number(cleaned);
+  return isNaN(n) ? null : n;
+}
+
 export function payrollAdj(ym) {
   const all = store.company?.prefs?.payrollAdj || {};
   return all[ym || payroll.state.ym] || {};
@@ -776,7 +786,7 @@ export const payroll = {
             <td class="small">${esc(x.his)}</td>
             <td class="small">${esc(x.ours || '—')}</td>
             <td class="num">${x.hisNet == null ? '—' : fmt.money(x.hisNet)}</td>
-            <td class="num">${x.wid ? `<input class="adj-in" data-adj="${x.wid}" value="${x.oursNet == null ? '' : x.oursNet}" inputmode="numeric" style="width:104px;text-align:center" title="عدّل الصافي عندنا لو الرقم مش مطابق">` : (x.oursNet == null ? '—' : fmt.money(x.oursNet))}</td>
+            <td class="num">${x.wid ? `<input class="adj-in" data-adj="${x.wid}" value="${x.oursNet == null ? '' : fmt.num(x.oursNet)}" inputmode="numeric" style="width:104px;text-align:center" title="عدّل الصافي عندنا لو الرقم مش مطابق">` : (x.oursNet == null ? '—' : fmt.money(x.oursNet))}</td>
             <td class="num"><b>${x.diff == null ? '—' : fmt.money(x.diff, true)}</b></td>
           </tr>`).join('')}</tbody></table></div>
       </div>` : ''}
@@ -792,7 +802,7 @@ export const payroll = {
       const wid = inp.dataset.adj;
       inp.disabled = true;
       try {
-        await savePayrollAdj(payroll.state.ym, wid, inp.value.trim());
+        await savePayrollAdj(payroll.state.ym, wid, numFromText(inp.value));
         const src = payroll.state.match && payroll.state.match.text;
         if (src) payroll.state.match = reconcileCsv(src, payroll.state.match.file, payroll.state.ym);
         document.dispatchEvent(new CustomEvent('rerender'));
@@ -939,8 +949,7 @@ function reconcileCsv(text, filename, ym) {
   for (const line of (hasHeader ? lines.slice(1) : lines)) {
     const cells = line.split(sep).map(c => c.replace(/^"|"$/g, '').trim());
     const his = cells[nameIdx] || '';
-    const rawNet = String(cells[netIdx] || '').replace(/[^\d.\-]/g, '');
-    const hisNet = rawNet ? Number(rawNet) : null;
+    const hisNet = numFromText(cells[netIdx]);
     if (!his) continue;
     const hit = ours.find(o => norm(o.w.name) === norm(his) || (o.w.code && norm(o.w.code) === norm(his)));
     if (hit) { matched++; totalDiff += (hisNet || 0) - hit.net; }
