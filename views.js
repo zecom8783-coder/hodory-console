@@ -653,62 +653,121 @@ export const reports = {
 /* =====================================================================
    PAYROLL
    ===================================================================== */
+export const PAYROLL_DEFAULT = {
+  basis: 'calendar30',
+  insuranceOn: 'basic',
+  insurance: 11,
+  ownerInsurance: 18.75,
+  tax: true,
+  lateDeduction: true,
+  overtime: 1.5,
+  restDay: 2
+};
+export function payrollRules() {
+  const p = store.company?.prefs?.payroll;
+  return { ...PAYROLL_DEFAULT, ...(p || {}) };
+}
+async function savePayrollRules(rules) {
+  const prefs = { ...(store.company?.prefs || {}), payroll: rules };
+  if (!store.demo) {
+    await sb.rest('companies?id=eq.' + store.company.id, { method: 'PATCH', body: { prefs }, prefer: 'return=representation' });
+  }
+  store.company = { ...(store.company || {}), prefs };
+}
+
 export const payroll = {
-  title: 'المرتبات', sub: () => 'حساب تقديري للمرتب حسب الحضور والغياب',
-  state: { ym: monthKey() },
+  title: 'المرتبات', sub: () => 'حساب المرتب حسب الحضور — بقواعد تقدر تظبطها على كشفك',
+  state: { ym: monthKey(), match: null },
   calc(ym) {
+    const rules = payrollRules();
     const rows = reports.data(ym);
     return rows.map(r => {
       const wage = Number(r.w.monthly_wage) || 0;
-      const dayRate = wage / 30;
+      const baseDays = rules.basis === 'workdays' ? (r.workDays || 26) : 30;
+      const dayRate = wage / baseDays;
+      const minuteRate = dayRate / 8 / 60;
       const absenceDed = dayRate * r.absent;
-      const minuteRate = wage / 30 / 8 / 60;
-      const lateDed = minuteRate * r.lateMin;
-      const gross = wage - absenceDed - lateDed;
-      const insurance = Math.max(0, wage * 0.11);
+      const lateDed = rules.lateDeduction ? minuteRate * r.lateMin : 0;
+      const gross = Math.max(0, wage - absenceDed - lateDed);
+      const insuranceBase = rules.insuranceOn === 'gross' ? gross : wage;
+      const insurance = Math.round(insuranceBase * (Number(rules.insurance) || 0) / 100);
       const taxable = Math.max(0, gross - insurance);
-      const annual = taxable * 12;
-      const tax = egyptTax(annual) / 12;
+      const tax = rules.tax ? Math.round(egyptTax(taxable * 12) / 12) : 0;
       const net = Math.max(0, gross - insurance - tax);
-      return { ...r, wage, absenceDed, lateDed, gross, insurance, tax, net };
+      const ownerCost = gross + Math.round(insuranceBase * (Number(rules.ownerInsurance) || 0) / 100);
+      return { ...r, wage, dayRate, absenceDed, lateDed, gross, insurance, tax, net, ownerCost };
     });
   },
   html() {
     const ym = payroll.state.ym;
+    const rules = payrollRules();
     const rows = payroll.calc(ym);
     const total = rows.reduce((a, r) => a + r.net, 0);
+    const match = payroll.state.match;
     return `
     <div class="card">
       <div class="filters no-print">
         <div class="f"><label>الشهر</label><input type="month" id="p-ym" value="${ym}"></div>
+        <button class="btn btn-ghost btn-sm" id="p-rules">قواعد الحساب</button>
+        <button class="btn btn-ghost btn-sm" id="p-match">طابق كشفك (CSV)</button>
         <button class="btn btn-ghost btn-sm" id="p-csv">تصدير CSV</button>
         <button class="btn btn-ghost btn-sm" id="p-print">طباعة كشف المرتبات</button>
       </div>
+      <p class="small muted" style="margin:10px 0 0">
+        القواعد الحالية: ${rules.basis === 'workdays' ? 'أيام العمل الفعلية' : '٣٠ يوم'} ·
+        تأمينات الموظف ${fmt.num(rules.insurance)}٪ ${rules.insuranceOn === 'gross' ? '(على الإجمالي)' : '(على الأساسي)'} ·
+        ${rules.tax ? 'ضريبة كسب عمل' : 'بدون ضريبة'} ·
+        ${rules.lateDeduction ? 'خصم تأخير' : 'بدون خصم تأخير'}
+      </p>
       <div class="card-h" style="margin-top:16px"><h3>كشف مرتبات ${esc(fmt.monthLabel(ym))}</h3>
         <span class="sub">${esc(store.company?.name || '')}</span></div>
       <div class="table-wrap">
         ${rows.length ? `<table><thead><tr>
           <th>الموظف</th><th class="num">الأجر</th><th class="num">غياب</th><th class="num">تأخير</th>
-          <th class="num">تأمينات ١١٪</th><th class="num">ضريبة</th><th class="num">الصافي</th><th></th>
+          <th class="num">تأمينات ${fmt.num(rules.insurance)}٪</th><th class="num">ضريبة</th><th class="num">الصافي</th><th></th>
         </tr></thead><tbody>
           ${rows.map((r, i) => `<tr>
-            <td><div class="name-cell">${avatar(r.w.name)}<div>${esc(r.w.name)}<div class="small muted">${esc(r.w.trade || '')}</div></div></div></td>
+            <td><div class="name-cell">${avatar(r.w.name)}<div>${esc(r.w.name)}<div class="small muted">${esc(r.w.trade || '')}${r.w.code ? ' · ' + esc(r.w.code) : ''}</div></div></div></td>
             <td class="num">${fmt.money(r.wage)}</td>
             <td class="num" style="color:#ffa9b3">${r.absenceDed ? '-' + fmt.money(r.absenceDed) : '—'}</td>
             <td class="num" style="color:#ffa9b3">${r.lateDed ? '-' + fmt.money(r.lateDed) : '—'}</td>
-            <td class="num">${fmt.money(r.insurance)}</td>
-            <td class="num">${fmt.money(r.tax)}</td>
+            <td class="num">${r.insurance ? '-' + fmt.money(r.insurance) : '—'}</td>
+            <td class="num">${r.tax ? '-' + fmt.money(r.tax) : '—'}</td>
             <td class="num"><b>${fmt.money(r.net)}</b></td>
             <td class="row-actions no-print"><button class="btn btn-ghost btn-sm" data-payslip="${i}">قسيمة</button></td>
           </tr>`).join('')}
         </tbody></table>` : emptyState('مفيش موظفين بأجور مسجّلة', '💰')}
       </div>
-      <div class="mini-stat" style="margin-top:14px"><div><b>${fmt.money(total)}</b>إجمالي الصافي المستحق</div></div>
-      <p class="small muted" style="margin-top:10px">الحساب تقديري: خصم الغياب = الأجر ÷ ٣٠ × أيام الغياب، خصم التأخير = أجر الدقيقة × دقائق التأخير، التأمينات ١١٪، والضريبة على شرائح سنوية. راجع الأرقام قبل الصرف.</p>
+      <div class="mini-stat" style="margin-top:14px">
+        <div><b>${fmt.money(total)}</b>إجمالي الصافي المستحق</div>
+        <div><b>${fmt.money(rows.reduce((a, r) => a + r.ownerCost, 0))}</b>تكلفة الشركة التقديرية</div>
+      </div>
+      ${match ? `<div class="card" style="margin-top:16px;padding:14px">
+        <div class="card-h" style="margin-bottom:8px"><h3 style="font-size:14px">مطابقة كشفك — ${esc(match.file)}</h3>
+          <span class="spacer"></span><button class="btn btn-ghost btn-sm no-print" id="p-match-clear">إلغاء المطابقة</button></div>
+        <div class="mini-stat" style="margin-bottom:10px">
+          <div><b>${fmt.num(match.matched)}</b>صف متطابق</div>
+          <div><b>${fmt.num(match.unmatched)}</b>صف مش لاقيينه</div>
+          <div><b>${fmt.money(match.totalDiff)}</b>فرق الصافي</div>
+        </div>
+        <div class="table-wrap"><table><thead><tr><th>الاسم في كشفك</th><th>الموظف عندنا</th>
+          <th class="num">الصافي في كشفك</th><th class="num">الصافي عندنا</th><th class="num">الفرق</th></tr></thead><tbody>
+          ${match.rows.map(x => `<tr>
+            <td class="small">${esc(x.his)}</td>
+            <td class="small">${esc(x.ours || '—')}</td>
+            <td class="num">${x.hisNet == null ? '—' : fmt.money(x.hisNet)}</td>
+            <td class="num">${x.oursNet == null ? '—' : fmt.money(x.oursNet)}</td>
+            <td class="num"><b>${x.diff == null ? '—' : (x.diff > 0 ? '+' : '') + fmt.money(x.diff)}</b></td>
+          </tr>`).join('')}</tbody></table></div>
+      </div>` : ''}
+      <p class="small muted" style="margin-top:10px">الحساب مبني على الحضور المسجّل والقواعد اللي فوق. راجع الأرقام على كشفك قبل الصرف.</p>
     </div>`;
   },
   mount(root) {
-    $('#p-ym', root).onchange = e => { payroll.state.ym = e.target.value || monthKey(); document.dispatchEvent(new CustomEvent('rerender')); };
+    $('#p-ym', root).onchange = e => { payroll.state.ym = e.target.value || monthKey(); payroll.state.match = null; document.dispatchEvent(new CustomEvent('rerender')); };
+    $('#p-rules', root).onclick = payrollRulesModal;
+    $('#p-match', root).onclick = payrollMatchModal;
+    const mc = $('#p-match-clear', root); if (mc) mc.onclick = () => { payroll.state.match = null; document.dispatchEvent(new CustomEvent('rerender')); };
     $('#p-csv', root).onclick = () => {
       const ym = payroll.state.ym;
       const rows = [['الموظف', 'الكود', 'الأجر الشهري', 'أيام حضور', 'أيام غياب', 'خصم غياب', 'خصم تأخير', 'تأمينات', 'ضريبة', 'الصافي']];
@@ -728,7 +787,7 @@ export const payroll = {
           <div style="display:flex;justify-content:space-between"><span>أيام الغياب</span><b>${fmt.num(r.absent)}</b></div>
           <div style="display:flex;justify-content:space-between"><span>خصم الغياب</span><b>${fmt.money(r.absenceDed)}</b></div>
           <div style="display:flex;justify-content:space-between"><span>خصم التأخير</span><b>${fmt.money(r.lateDed)}</b></div>
-          <div style="display:flex;justify-content:space-between"><span>تأمينات اجتماعية ١١٪</span><b>${fmt.money(r.insurance)}</b></div>
+          <div style="display:flex;justify-content:space-between"><span>تأمينات اجتماعية</span><b>${fmt.money(r.insurance)}</b></div>
           <div style="display:flex;justify-content:space-between"><span>ضريبة كسب عمل</span><b>${fmt.money(r.tax)}</b></div>
           <hr style="border-color:var(--line)">
           <div style="display:flex;justify-content:space-between;font-size:17px"><span>الصافي</span><b>${fmt.money(r.net)}</b></div>
@@ -741,48 +800,107 @@ export const payroll = {
   }
 };
 
-function payslipFor(workerId, ym = payroll.state.ym) {
-  const row = payroll.calc(ym).find(r => r.w.id === workerId);
-  if (!row) return toast('مفيش بيانات راتب للموظف ده في الشهر ده', true);
-  printPayslip(row, ym);
+function payrollRulesModal() {
+  const r = payrollRules();
+  const m = modal({
+    title: 'قواعد حساب المرتب',
+    body: `
+      <div class="form-2">
+        <div class="form-row"><label>أساس اليوم</label><select id="q-basis">
+          <option value="calendar30" ${r.basis === 'calendar30' ? 'selected' : ''}>الأجر ÷ ٣٠</option>
+          <option value="workdays" ${r.basis === 'workdays' ? 'selected' : ''}>الأجر ÷ أيام العمل الفعلية</option>
+        </select></div>
+        <div class="form-row"><label>التأمينات تُحسب على</label><select id="q-on">
+          <option value="basic" ${r.insuranceOn === 'basic' ? 'selected' : ''}>الأجر الأساسي</option>
+          <option value="gross" ${r.insuranceOn === 'gross' ? 'selected' : ''}>بعد الخصومات</option>
+        </select></div>
+      </div>
+      <div class="form-2">
+        <div class="form-row"><label>تأمينات الموظف ٪</label><input id="q-ins" type="number" step="0.25" value="${r.insurance}"></div>
+        <div class="form-row"><label>حصة الشركة ٪ (للتكلفة فقط)</label><input id="q-owner" type="number" step="0.25" value="${r.ownerInsurance}"></div>
+      </div>
+      <div class="form-2">
+        <div class="form-row"><label>مضاعف الإضافي</label><input id="q-ot" type="number" step="0.25" value="${r.overtime}"></div>
+        <div class="form-row"><label>مضاعف يوم الراحة</label><input id="q-rest" type="number" step="0.25" value="${r.restDay}"></div>
+      </div>
+      <label class="small" style="display:flex;align-items:center;gap:8px;margin-top:4px">
+        <input type="checkbox" id="q-tax" ${r.tax ? 'checked' : ''}> احسب ضريبة كسب العمل</label>
+      <label class="small" style="display:flex;align-items:center;gap:8px;margin-top:6px">
+        <input type="checkbox" id="q-late" ${r.lateDeduction ? 'checked' : ''}> اخصم التأخير</label>
+      <p class="small muted">القواعد بتتحفظ على شركتك، والكشف والقسيمة بيتحسبوا عليها.</p>`,
+    footer: `<button class="btn btn-ghost" data-c>إلغاء</button><button class="btn btn-primary" data-ok>حفظ القواعد</button>`
+  });
+  m.root.querySelector('[data-c]').onclick = m.close;
+  m.root.querySelector('[data-ok]').onclick = async (ev) => {
+    const rules = {
+      basis: $('#q-basis', m.root).value,
+      insuranceOn: $('#q-on', m.root).value,
+      insurance: Number($('#q-ins', m.root).value) || 0,
+      ownerInsurance: Number($('#q-owner', m.root).value) || 0,
+      overtime: Number($('#q-ot', m.root).value) || 1.5,
+      restDay: Number($('#q-rest', m.root).value) || 2,
+      tax: $('#q-tax', m.root).checked,
+      lateDeduction: $('#q-late', m.root).checked
+    };
+    ev.target.disabled = true;
+    try {
+      await savePayrollRules(rules);
+      m.close(); toast('تم حفظ قواعد الحساب');
+      document.dispatchEvent(new CustomEvent('rerender'));
+    } catch (e) { ev.target.disabled = false; toast('تعذر الحفظ: ' + e.message, true); }
+  };
 }
 
-function printPayslip(r, ym) {
-  const area = document.getElementById('print-area');
-  const line = (k, v, strong) => `<tr><td>${esc(k)}</td><td class="num" style="${strong ? 'font-weight:800' : ''}">${v}</td></tr>`;
-  const demoMark = store.demo
-    ? '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none"><span style="transform:rotate(-24deg);font-size:64px;font-weight:900;color:rgba(163,22,42,.12);letter-spacing:4px">نسخة تجريبية</span></div>'
-    : '';
-  area.innerHTML = `
-    <div class="ps" style="position:relative">${demoMark}
-      <div class="ps-head">
-        <div><div class="ps-co">${esc(store.company?.name || 'حضوري')}</div>
-          <div class="ps-sub">قسيمة راتب — ${esc(fmt.monthLabel(ym))}</div></div>
-        <div class="ps-logo">حضوري</div>
-      </div>
-      <table class="ps-info"><tbody>
-        <tr><td>الموظف: <b>${esc(r.w.name)}</b></td><td>الكود: <b>${esc(r.w.code || '—')}</b></td></tr>
-        <tr><td>الوظيفة: <b>${esc(r.w.trade || '—')}</b></td><td>الموقع: <b>${esc(siteName(r.w.site_id))}</b></td></tr>
-      </tbody></table>
-      <div class="ps-cols">
-        <table class="ps-tab"><thead><tr><th colspan="2">المستحقات</th></tr></thead><tbody>
-          ${line('الأجر الشهري', fmt.money(r.wage))}
-          ${line('أيام الحضور', fmt.num(r.days))}
-        </tbody></table>
-        <table class="ps-tab"><thead><tr><th colspan="2">الاستقطاعات</th></tr></thead><tbody>
-          ${line('خصم الغياب (' + fmt.num(r.absent) + ' يوم)', r.absenceDed ? '-' + fmt.money(r.absenceDed) : '—')}
-          ${line('خصم التأخير', r.lateDed ? '-' + fmt.money(r.lateDed) : '—')}
-          ${line('تأمينات اجتماعية ١١٪', r.insurance ? '-' + fmt.money(r.insurance) : '—')}
-          ${line('ضريبة كسب عمل', r.tax ? '-' + fmt.money(r.tax) : '—')}
-        </tbody></table>
-      </div>
-      <table class="ps-tab ps-net"><tbody>${line('الصافي المستحق', fmt.money(r.net), true)}</tbody></table>
-      <p class="ps-note">حساب تقديري مبني على الحضور المسجّل: خصم الغياب = الأجر ÷ ٣٠ × أيام الغياب، والتأخير بأجر الدقيقة. راجع الأرقام قبل الصرف.</p>
-      <div class="ps-sign"><div>توقيع الموظف</div><div>توقيع الإدارة</div></div>
-      <div class="ps-foot">صدر من لوحة تحكم حضوري · ${esc(fmt.fullDate(new Date()))}</div>
-    </div>`;
-  window.addEventListener('afterprint', () => { area.innerHTML = ''; }, { once: true });
-  window.print();
+function payrollMatchModal() {
+  const m = modal({
+    title: 'طابق كشف مرتباتك مع حساب اللوحة',
+    body: `
+      <p class="small muted" style="margin-top:0">ارفع كشف الشهر اللي بتدفعه فعلاً كـ CSV من إكسل.
+      اللوحة تدوّر على عمود الاسم (أو الكود) وعمود الصافي، وتقارن صف بصف.</p>
+      <div class="form-row"><label>ملف الكشف (CSV)</label><input type="file" id="q-file" accept=".csv,text/csv"></div>
+      <p class="small muted">مثال: <code>الاسم,الصافي</code> ثم صف لكل موظف. أي أعمدة زيادة بتتجاهل.</p>`,
+    footer: `<button class="btn btn-ghost" data-c>إلغاء</button>`
+  });
+  m.root.querySelector('[data-c]').onclick = m.close;
+  m.root.querySelector('#q-file').onchange = (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    const rd = new FileReader();
+    rd.onload = () => {
+      try {
+        const result = reconcileCsv(String(rd.result || ''), f.name, payroll.state.ym);
+        payroll.state.match = result;
+        m.close();
+        document.dispatchEvent(new CustomEvent('rerender'));
+        toast('تمت المطابقة: ' + result.matched + ' صف');
+      } catch (ex) { toast('تعذر قراءة الملف: ' + ex.message, true); }
+    };
+    rd.readAsText(f, 'utf-8');
+  };
+}
+
+function reconcileCsv(text, filename, ym) {
+  const lines = text.split(/\r?\n/).filter(l => l.trim());
+  if (lines.length < 2) throw new Error('الملف فاضي');
+  const sep = (lines[0].match(/;/g) || []).length > (lines[0].match(/,/g) || []).length ? ';' : ',';
+  const head = lines[0].split(sep).map(h => h.replace(/^"|"$/g, '').trim());
+  const nameIdx = head.findIndex(h => /اسم|name|موظف|employee/i.test(h));
+  const netIdx = head.findIndex(h => /صافي|net|مستحق|إجمالي|total/i.test(h));
+  if (nameIdx < 0 || netIdx < 0) throw new Error('لازم عمود اسم وعمود صافي');
+  const ours = payroll.calc(ym);
+  const norm = s => String(s || '').replace(/[\u064B-\u0652]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, ' ').trim().toLowerCase();
+  const rows = []; let matched = 0, totalDiff = 0;
+  for (const line of lines.slice(1)) {
+    const cells = line.split(sep).map(c => c.replace(/^"|"$/g, '').trim());
+    const his = cells[nameIdx] || '';
+    const rawNet = String(cells[netIdx] || '').replace(/[^\d.\-]/g, '');
+    const hisNet = rawNet ? Number(rawNet) : null;
+    if (!his) continue;
+    const hit = ours.find(o => norm(o.w.name) === norm(his) || (o.w.code && norm(o.w.code) === norm(his)));
+    if (hit) { matched++; totalDiff += (hisNet || 0) - hit.net; }
+    rows.push({ his, ours: hit ? hit.w.name : null, hisNet, oursNet: hit ? Math.round(hit.net) : null, diff: hit ? Math.round((hisNet || 0) - hit.net) : null });
+  }
+  return { file: filename, matched, unmatched: rows.length - matched, totalDiff: Math.round(totalDiff), rows };
 }
 
 function egyptTax(annual) {
