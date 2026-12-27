@@ -663,6 +663,24 @@ export const PAYROLL_DEFAULT = {
   overtime: 1.5,
   restDay: 2
 };
+export function payrollAdj(ym) {
+  const all = store.company?.prefs?.payrollAdj || {};
+  return all[ym || payroll.state.ym] || {};
+}
+
+async function savePayrollAdj(ym, workerId, value) {
+  const all = { ...(store.company?.prefs?.payrollAdj || {}) };
+  const month = { ...(all[ym] || {}) };
+  if (value == null || value === '' || isNaN(value)) delete month[workerId];
+  else month[workerId] = Number(value);
+  if (Object.keys(month).length) all[ym] = month; else delete all[ym];
+  const prefs = { ...(store.company?.prefs || {}), payrollAdj: all };
+  if (!store.demo) {
+    await sb.rest('companies?id=eq.' + store.company.id, { method: 'PATCH', body: { prefs }, prefer: 'return=representation' });
+  }
+  store.company = { ...(store.company || {}), prefs };
+}
+
 export function payrollRules() {
   const p = store.company?.prefs?.payroll;
   return { ...PAYROLL_DEFAULT, ...(p || {}) };
@@ -695,7 +713,9 @@ export const payroll = {
       const tax = rules.tax ? Math.round(egyptTax(taxable * 12) / 12) : 0;
       const net = Math.max(0, gross - insurance - tax);
       const ownerCost = gross + Math.round(insuranceBase * (Number(rules.ownerInsurance) || 0) / 100);
-      return { ...r, wage, dayRate, absenceDed, lateDed, gross, insurance, tax, net, ownerCost };
+      const adj = payrollAdj(ym)[r.w.id];
+      const hasAdj = adj != null && adj !== '' && !isNaN(adj);
+      return { ...r, wage, dayRate, absenceDed, lateDed, gross, insurance, tax, computedNet: net, net: hasAdj ? Number(adj) : net, adjusted: hasAdj, ownerCost };
     });
   },
   html() {
@@ -729,11 +749,11 @@ export const payroll = {
           ${rows.map((r, i) => `<tr>
             <td><div class="name-cell">${avatar(r.w.name)}<div>${esc(r.w.name)}<div class="small muted">${esc(r.w.trade || '')}${r.w.code ? ' · ' + esc(r.w.code) : ''}</div></div></div></td>
             <td class="num">${fmt.money(r.wage)}</td>
-            <td class="num" style="color:#ffa9b3">${r.absenceDed ? '-' + fmt.money(r.absenceDed) : '—'}</td>
-            <td class="num" style="color:#ffa9b3">${r.lateDed ? '-' + fmt.money(r.lateDed) : '—'}</td>
-            <td class="num">${r.insurance ? '-' + fmt.money(r.insurance) : '—'}</td>
-            <td class="num">${r.tax ? '-' + fmt.money(r.tax) : '—'}</td>
-            <td class="num"><b>${fmt.money(r.net)}</b></td>
+            <td class="num" style="color:#ffa9b3">${r.absenceDed ? fmt.money(-r.absenceDed) : '—'}</td>
+            <td class="num" style="color:#ffa9b3">${r.lateDed ? fmt.money(-r.lateDed) : '—'}</td>
+            <td class="num">${r.insurance ? fmt.money(-r.insurance) : '—'}</td>
+            <td class="num">${r.tax ? fmt.money(-r.tax) : '—'}</td>
+            <td class="num"><b>${fmt.money(r.net)}</b>${r.adjusted ? ' <span class="small muted">معدّل</span>' : ''}</td>
             <td class="row-actions no-print"><button class="btn btn-ghost btn-sm" data-payslip="${i}">قسيمة</button></td>
           </tr>`).join('')}
         </tbody></table>` : emptyState('مفيش موظفين بأجور مسجّلة', '💰')}
@@ -756,8 +776,8 @@ export const payroll = {
             <td class="small">${esc(x.his)}</td>
             <td class="small">${esc(x.ours || '—')}</td>
             <td class="num">${x.hisNet == null ? '—' : fmt.money(x.hisNet)}</td>
-            <td class="num">${x.oursNet == null ? '—' : fmt.money(x.oursNet)}</td>
-            <td class="num"><b>${x.diff == null ? '—' : (x.diff > 0 ? '+' : '') + fmt.money(x.diff)}</b></td>
+            <td class="num">${x.wid ? `<input class="adj-in" data-adj="${x.wid}" value="${x.oursNet == null ? '' : x.oursNet}" inputmode="numeric" style="width:104px;text-align:center" title="عدّل الصافي عندنا لو الرقم مش مطابق">` : (x.oursNet == null ? '—' : fmt.money(x.oursNet))}</td>
+            <td class="num"><b>${x.diff == null ? '—' : fmt.money(x.diff, true)}</b></td>
           </tr>`).join('')}</tbody></table></div>
       </div>` : ''}
       <p class="small muted" style="margin-top:10px">الحساب مبني على الحضور المسجّل والقواعد اللي فوق. راجع الأرقام على كشفك قبل الصرف.</p>
@@ -768,6 +788,17 @@ export const payroll = {
     $('#p-rules', root).onclick = payrollRulesModal;
     $('#p-match', root).onclick = payrollMatchModal;
     const mc = $('#p-match-clear', root); if (mc) mc.onclick = () => { payroll.state.match = null; document.dispatchEvent(new CustomEvent('rerender')); };
+    $$('[data-adj]', root).forEach(inp => inp.onchange = async () => {
+      const wid = inp.dataset.adj;
+      inp.disabled = true;
+      try {
+        await savePayrollAdj(payroll.state.ym, wid, inp.value.trim());
+        const src = payroll.state.match && payroll.state.match.text;
+        if (src) payroll.state.match = reconcileCsv(src, payroll.state.match.file, payroll.state.ym);
+        document.dispatchEvent(new CustomEvent('rerender'));
+        toast('تم تعديل الصافي وحفظه');
+      } catch (e) { inp.disabled = false; toast('تعذر الحفظ: ' + e.message, true); }
+    });
     $('#p-csv', root).onclick = () => {
       const ym = payroll.state.ym;
       const rows = [['الموظف', 'الكود', 'الأجر الشهري', 'أيام حضور', 'أيام غياب', 'خصم غياب', 'خصم تأخير', 'تأمينات', 'ضريبة', 'الصافي']];
@@ -785,10 +816,10 @@ export const payroll = {
           <div style="display:flex;justify-content:space-between"><span>الأجر الشهري</span><b>${fmt.money(r.wage)}</b></div>
           <div style="display:flex;justify-content:space-between"><span>أيام الحضور</span><b>${fmt.num(r.days)}</b></div>
           <div style="display:flex;justify-content:space-between"><span>أيام الغياب</span><b>${fmt.num(r.absent)}</b></div>
-          <div style="display:flex;justify-content:space-between"><span>خصم الغياب</span><b>${fmt.money(r.absenceDed)}</b></div>
-          <div style="display:flex;justify-content:space-between"><span>خصم التأخير</span><b>${fmt.money(r.lateDed)}</b></div>
-          <div style="display:flex;justify-content:space-between"><span>تأمينات اجتماعية</span><b>${fmt.money(r.insurance)}</b></div>
-          <div style="display:flex;justify-content:space-between"><span>ضريبة كسب عمل</span><b>${fmt.money(r.tax)}</b></div>
+          <div style="display:flex;justify-content:space-between"><span>خصم الغياب</span><b>${r.absenceDed ? fmt.money(-r.absenceDed) : '—'}</b></div>
+          <div style="display:flex;justify-content:space-between"><span>خصم التأخير</span><b>${r.lateDed ? fmt.money(-r.lateDed) : '—'}</b></div>
+          <div style="display:flex;justify-content:space-between"><span>تأمينات اجتماعية</span><b>${r.insurance ? fmt.money(-r.insurance) : '—'}</b></div>
+          <div style="display:flex;justify-content:space-between"><span>ضريبة كسب عمل</span><b>${r.tax ? fmt.money(-r.tax) : '—'}</b></div>
           <hr style="border-color:var(--line)">
           <div style="display:flex;justify-content:space-between;font-size:17px"><span>الصافي</span><b>${fmt.money(r.net)}</b></div>
         </div>`,
@@ -855,13 +886,26 @@ function payrollMatchModal() {
   const m = modal({
     title: 'طابق كشف مرتباتك مع حساب اللوحة',
     body: `
-      <p class="small muted" style="margin-top:0">ارفع كشف الشهر اللي بتدفعه فعلاً كـ CSV من إكسل.
-      اللوحة تدوّر على عمود الاسم (أو الكود) وعمود الصافي، وتقارن صف بصف.</p>
+      <p class="small muted" style="margin-top:0">ارفع كشف الشهر اللي بتدفعه فعلاً كـ CSV من إكسل،
+      أو الصق الجدول زي ما هو من الشيت (اسم أو كود + الصافي). اللوحة تقارن صف بصف.</p>
       <div class="form-row"><label>ملف الكشف (CSV)</label><input type="file" id="q-file" accept=".csv,text/csv"></div>
-      <p class="small muted">مثال: <code>الاسم,الصافي</code> ثم صف لكل موظف. أي أعمدة زيادة بتتجاهل.</p>`,
-    footer: `<button class="btn btn-ghost" data-c>إلغاء</button>`
+      <div class="form-row" style="margin-top:10px"><label>أو الصق الجدول هنا</label>
+        <textarea id="q-paste" rows="7" placeholder="الاسم&#9;الصافي&#10;أحمد محمود سيد&#9;2945&#10;محمد عبد الرحمن&#9;4067" style="width:100%;font-size:13px"></textarea></div>
+      <p class="small muted">لو مفيش عناوين أعمدة، بيفترض إن العمود الأول اسم والتاني صافي. أي أعمدة زيادة بتتجاهل.</p>`,
+    footer: `<button class="btn btn-ghost" data-c>إلغاء</button><button class="btn btn-primary" data-paste>طابق الجدول الملصوق</button>`
   });
   m.root.querySelector('[data-c]').onclick = m.close;
+  m.root.querySelector('[data-paste]').onclick = (ev) => {
+    const txt = (m.root.querySelector('#q-paste').value || '').trim();
+    if (!txt) return toast('الصق الجدول الأول', true);
+    try {
+      const result = reconcileCsv(txt, 'جدول ملصوق', payroll.state.ym);
+      payroll.state.match = result;
+      m.close();
+      document.dispatchEvent(new CustomEvent('rerender'));
+      toast('تمت المطابقة: ' + result.matched + ' صف');
+    } catch (ex) { toast('تعذر قراءة الجدول: ' + ex.message, true); }
+  };
   m.root.querySelector('#q-file').onchange = (e) => {
     const f = e.target.files && e.target.files[0];
     if (!f) return;
@@ -882,15 +926,17 @@ function payrollMatchModal() {
 function reconcileCsv(text, filename, ym) {
   const lines = text.split(/\r?\n/).filter(l => l.trim());
   if (lines.length < 2) throw new Error('الملف فاضي');
-  const sep = (lines[0].match(/;/g) || []).length > (lines[0].match(/,/g) || []).length ? ';' : ',';
+  const cnt = ch => (lines[0].match(new RegExp('\\' + ch, 'g')) || []).length;
+  const sep = cnt('\t') >= Math.max(cnt(';'), cnt(',')) && cnt('\t') ? '\t' : (cnt(';') > cnt(',') ? ';' : ',');
   const head = lines[0].split(sep).map(h => h.replace(/^"|"$/g, '').trim());
-  const nameIdx = head.findIndex(h => /اسم|name|موظف|employee/i.test(h));
-  const netIdx = head.findIndex(h => /صافي|net|مستحق|إجمالي|total/i.test(h));
-  if (nameIdx < 0 || netIdx < 0) throw new Error('لازم عمود اسم وعمود صافي');
+  let nameIdx = head.findIndex(h => /اسم|name|موظف|employee/i.test(h));
+  let netIdx = head.findIndex(h => /صافي|net|مستحق|إجمالي|total/i.test(h));
+  const hasHeader = nameIdx >= 0 && netIdx >= 0;
+  if (!hasHeader) { nameIdx = 0; netIdx = 1; }
   const ours = payroll.calc(ym);
   const norm = s => String(s || '').replace(/[\u064B-\u0652]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, ' ').trim().toLowerCase();
   const rows = []; let matched = 0, totalDiff = 0;
-  for (const line of lines.slice(1)) {
+  for (const line of (hasHeader ? lines.slice(1) : lines)) {
     const cells = line.split(sep).map(c => c.replace(/^"|"$/g, '').trim());
     const his = cells[nameIdx] || '';
     const rawNet = String(cells[netIdx] || '').replace(/[^\d.\-]/g, '');
@@ -898,9 +944,9 @@ function reconcileCsv(text, filename, ym) {
     if (!his) continue;
     const hit = ours.find(o => norm(o.w.name) === norm(his) || (o.w.code && norm(o.w.code) === norm(his)));
     if (hit) { matched++; totalDiff += (hisNet || 0) - hit.net; }
-    rows.push({ his, ours: hit ? hit.w.name : null, hisNet, oursNet: hit ? Math.round(hit.net) : null, diff: hit ? Math.round((hisNet || 0) - hit.net) : null });
+    rows.push({ his, wid: hit ? hit.w.id : null, ours: hit ? hit.w.name : null, hisNet, oursNet: hit ? Math.round(hit.net) : null, diff: hit ? Math.round((hisNet || 0) - hit.net) : null });
   }
-  return { file: filename, matched, unmatched: rows.length - matched, totalDiff: Math.round(totalDiff), rows };
+  return { file: filename, text, matched, unmatched: rows.length - matched, totalDiff: Math.round(totalDiff), rows };
 }
 
 function payslipFor(workerId, ym = payroll.state.ym) {
@@ -934,10 +980,10 @@ function printPayslip(r, ym) {
           ${line('أيام الإجازة', fmt.num(r.leaveDays))}
         </tbody></table>
         <table class="ps-tab"><thead><tr><th colspan="2">الاستقطاعات</th></tr></thead><tbody>
-          ${line('خصم الغياب (' + fmt.num(r.absent) + ' يوم)', r.absenceDed ? '-' + fmt.money(r.absenceDed) : '—')}
-          ${line('خصم التأخير', r.lateDed ? '-' + fmt.money(r.lateDed) : '—')}
-          ${line('تأمينات اجتماعية ' + fmt.num(rules.insurance) + '٪', r.insurance ? '-' + fmt.money(r.insurance) : '—')}
-          ${line('ضريبة كسب عمل', r.tax ? '-' + fmt.money(r.tax) : '—')}
+          ${line('خصم الغياب (' + fmt.num(r.absent) + ' يوم)', r.absenceDed ? fmt.money(-r.absenceDed) : '—')}
+          ${line('خصم التأخير', r.lateDed ? fmt.money(-r.lateDed) : '—')}
+          ${line('تأمينات اجتماعية ' + fmt.num(rules.insurance) + '٪', r.insurance ? fmt.money(-r.insurance) : '—')}
+          ${line('ضريبة كسب عمل', r.tax ? fmt.money(-r.tax) : '—')}
         </tbody></table>
       </div>
       <table class="ps-tab ps-net"><tbody>${line('الصافي المستحق', fmt.money(r.net), true)}</tbody></table>

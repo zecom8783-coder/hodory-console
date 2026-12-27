@@ -2,7 +2,7 @@
 export const CONFIG = {
   SUPABASE_URL: 'https://ewhalzrayidokghwlzlz.supabase.co',
   SUPABASE_KEY: 'sb_publishable_Q8uPcQXme4GmEiJAhoibNQ_uqf0sxsm',
-  VERSION: '1.0.2',
+  VERSION: '1.0.3',
   STORE: 'zecom8783-coder.github.io'
 };
 
@@ -167,9 +167,12 @@ export const fmt = {
     return h ? `${h}س ${fmt.pad(mm)}د` : `${mm}د`;
   },
   hours(mins) { return (Math.round((mins / 60) * 10) / 10).toFixed(1); },
-  money(n) {
+  money(n, plus) {
     if (n == null || isNaN(n)) return '—';
-    return new Intl.NumberFormat('ar-EG', { maximumFractionDigits: 0 }).format(Math.round(n)) + ' ج';
+    const v = Math.round(n);
+    const sign = v < 0 ? '\u2212' : (plus && v > 0 ? '+' : '');
+    const body = new Intl.NumberFormat('ar-EG', { maximumFractionDigits: 0 }).format(Math.abs(v)) + ' ج';
+    return `<bdi dir="ltr">${sign}${body}</bdi>`;
   },
   num(n) { return new Intl.NumberFormat('ar-EG').format(n ?? 0); },
   initials(name) { const p = (name || '؟').trim().split(/\s+/); return (p[0]?.[0] || '؟') + (p[1]?.[0] || ''); }
