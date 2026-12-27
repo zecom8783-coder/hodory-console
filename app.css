@@ -224,3 +224,29 @@ td.num,th.num{font-variant-numeric:tabular-nums}
 }
 
 [hidden]{display:none!important}
+
+/* ===== printable payslip ===== */
+#print-area{display:none}
+.ps{font-family:'Tajawal',system-ui,sans-serif;color:#111;background:#fff;padding:28px 30px;max-width:760px;margin:0 auto}
+.ps-head{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #a3162a;padding-bottom:12px;margin-bottom:14px}
+.ps-co{font-size:20px;font-weight:800}
+.ps-sub{font-size:13px;color:#555;margin-top:2px}
+.ps-logo{font-weight:800;color:#a3162a;font-size:16px;border:1.5px solid #a3162a;border-radius:8px;padding:4px 10px}
+.ps-info{width:100%;font-size:13.5px;margin-bottom:14px}
+.ps-info td{padding:3px 0}
+.ps-cols{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:12px}
+.ps-tab{width:100%;border-collapse:collapse;font-size:13.5px}
+.ps-tab th{background:#f4eeee;border:1px solid #ddd;padding:7px;text-align:right;font-size:13px}
+.ps-tab td{border:1px solid #e3e3e3;padding:7px}
+.ps-tab .num{text-align:left;font-variant-numeric:tabular-nums}
+.ps-net{font-size:15px;margin-top:6px}
+.ps-net td{background:#faf3f4;border:1.5px solid #a3162a}
+.ps-note{font-size:11.5px;color:#666;margin-top:12px;line-height:1.7}
+.ps-sign{display:flex;justify-content:space-between;margin-top:34px;font-size:12.5px;color:#333}
+.ps-sign div{border-top:1px solid #999;padding-top:6px;width:42%;text-align:center}
+.ps-foot{margin-top:18px;font-size:11px;color:#888;text-align:center}
+@media print{
+  body>*{display:none!important}
+  #print-area{display:block!important}
+  @page{margin:12mm}
+}

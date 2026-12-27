@@ -326,26 +326,37 @@ function openWorker(id) {
             <td>${pill(s.t, s.c)}</td></tr>`; }).join('')}
       </tbody></table>` : emptyState('مفيش طلبات', '📝')}
     </div>`;
-  drawer({ title: w.name, subtitle: `كود ${w.code || '—'} · ${siteName(w.site_id)}`, body });
+  const d = drawer({ title: w.name, subtitle: `كود ${w.code || '—'} · ${siteName(w.site_id)}`,
+    body: `<div style="display:flex;gap:8px;margin-bottom:12px">
+      <button class="btn btn-primary btn-sm" data-edit>تعديل البيانات</button>
+      <button class="btn btn-ghost btn-sm" data-payslip-w>قسيمة راتب الشهر</button></div>` + body });
+  d.root.querySelector('[data-edit]').onclick = () => { d.close(); editWorker(id); };
+  d.root.querySelector('[data-payslip-w]').onclick = () => { d.close(); payslipFor(id); };
 }
 
-function addEmployee() {
+function addEmployee() { workerForm(null); }
+function editWorker(id) { workerForm(workerById(id)); }
+
+function workerForm(w) {
+  const isEdit = !!w;
   const m = modal({
-    title: 'إضافة موظف',
+    title: isEdit ? 'تعديل بيانات الموظف' : 'إضافة موظف',
     body: `
-      <div class="form-row"><label>الاسم</label><input id="n-name" placeholder="اسم الموظف بالكامل"></div>
+      <div class="form-row"><label>الاسم</label><input id="n-name" value="${esc(w?.name || '')}" placeholder="اسم الموظف بالكامل"></div>
       <div class="form-2">
-        <div class="form-row"><label>الكود</label><input id="n-code" placeholder="1001" inputmode="numeric"></div>
-        <div class="form-row"><label>الموبايل</label><input id="n-phone" placeholder="01xxxxxxxxx" inputmode="tel"></div>
+        <div class="form-row"><label>الكود</label><input id="n-code" value="${esc(w?.code || '')}" placeholder="1001" inputmode="numeric"></div>
+        <div class="form-row"><label>الموبايل</label><input id="n-phone" value="${esc(w?.phone || '')}" placeholder="01xxxxxxxxx" inputmode="tel"></div>
       </div>
       <div class="form-2">
         <div class="form-row"><label>الموقع</label><select id="n-site"><option value="">بدون موقع</option>
-          ${store.sites.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></div>
-        <div class="form-row"><label>الوظيفة</label><input id="n-trade" placeholder="نجار / حداد / مشرف"></div>
+          ${store.sites.map(s => `<option value="${s.id}" ${w?.site_id === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
+        <div class="form-row"><label>الوظيفة</label><input id="n-trade" value="${esc(w?.trade || '')}" placeholder="نجار / حداد / مشرف"></div>
       </div>
-      <div class="form-row"><label>الأجر الشهري (جنيه)</label><input id="n-wage" type="number" inputmode="numeric" placeholder="8000"></div>
-      <p class="small muted">هياخد كود دخول في التطبيق على نفس رقم الموبايل ده.</p>`,
-    footer: `<button class="btn btn-ghost" data-c>إلغاء</button><button class="btn btn-primary" data-ok>حفظ</button>`
+      <div class="form-row"><label>الأجر الشهري (جنيه)</label><input id="n-wage" type="number" inputmode="numeric" value="${w?.monthly_wage ?? ''}" placeholder="8000"></div>
+      ${isEdit ? `<label class="small" style="display:flex;align-items:center;gap:8px;margin-top:6px">
+        <input type="checkbox" id="n-active" ${w.active !== false ? 'checked' : ''}> الموظف على رأس العمل</label>` : ''}
+      <p class="small muted">${isEdit ? 'أي تعديل هنا بيتحفظ على السيرفر فورًا وبيوصل لتطبيق الموظف.' : 'هياخد كود دخول في التطبيق على نفس رقم الموبايل ده.'}</p>`,
+    footer: `<button class="btn btn-ghost" data-c>إلغاء</button><button class="btn btn-primary" data-ok>${isEdit ? 'حفظ التعديل' : 'حفظ'}</button>`
   });
   m.root.querySelector('[data-c]').onclick = m.close;
   m.root.querySelector('[data-ok]').onclick = async (ev) => {
@@ -354,21 +365,28 @@ function addEmployee() {
     if (!name) return toast('اكتب اسم الموظف', true);
     if (!code) return toast('اكتب كود الموظف', true);
     const body = {
-      company_id: store.company.id, name, code,
+      name, code,
       phone: $('#n-phone', m.root).value.trim() || null,
       site_id: $('#n-site', m.root).value || null,
       trade: $('#n-trade', m.root).value.trim() || null,
-      monthly_wage: Number($('#n-wage', m.root).value) || 0,
-      active: true, deleted: false
+      monthly_wage: Number($('#n-wage', m.root).value) || 0
     };
+    if (isEdit) { const a = $('#n-active', m.root); if (a) body.active = a.checked; }
+    else { body.company_id = store.company.id; body.active = true; body.deleted = false; }
     ev.target.disabled = true;
     try {
-      if (store.demo) { store.workers.push({ id: 'w' + Date.now(), ...body }); }
-      else {
+      if (store.demo) {
+        if (isEdit) { Object.assign(w, body); }
+        else store.workers.push({ id: 'w' + Date.now(), ...body });
+      } else if (isEdit) {
+        const rows = await sb.rest('workers?id=eq.' + w.id, { method: 'PATCH', body, prefer: 'return=representation' });
+        Object.assign(w, rows[0] || body);
+      } else {
         const rows = await sb.rest('workers', { method: 'POST', body, prefer: 'return=representation' });
         store.workers.push(rows[0]);
       }
-      m.close(); toast('تمت إضافة الموظف'); document.dispatchEvent(new CustomEvent('data-changed'));
+      m.close(); toast(isEdit ? 'تم حفظ تعديلات الموظف' : 'تمت إضافة الموظف');
+      document.dispatchEvent(new CustomEvent('data-changed'));
     } catch (e) { ev.target.disabled = false; toast('تعذر الحفظ: ' + e.message, true); }
   };
 }
@@ -399,9 +417,11 @@ export const sites = {
               <div><b>${fmt.num(todayN)}</b>حضروا اليوم</div>
               <div><b>${fmt.num(staff)}</b>موظف بالموقع</div>
             </div>
-            <div class="row" style="margin-top:auto">
+            <div class="row" style="margin-top:auto;gap:8px">
               ${s.lat && s.lon ? `<a class="small" target="_blank" rel="noopener"
                  href="https://www.google.com/maps?q=${s.lat},${s.lon}">افتح على الخريطة ↗</a>` : '<span class="small muted">بدون إحداثيات</span>'}
+              <span class="spacer"></span>
+              <button class="btn btn-ghost btn-sm no-print" data-edit-site="${s.id}">تعديل</button>
             </div>
           </div>`;
         }).join('')}
@@ -410,29 +430,36 @@ export const sites = {
   },
   mount(root) {
     const b = $('#s-add', root); if (b) b.onclick = addSite;
+    $$('[data-edit-site]', root).forEach(x => x.onclick = () => editSite(x.dataset.editSite));
   }
 };
 
-function addSite() {
+function addSite() { siteForm(null); }
+function editSite(id) { siteForm(store.sites.find(x => x.id === id)); }
+
+function siteForm(s0) {
+  const isEdit = !!s0;
   const m = modal({
-    title: 'إضافة موقع',
+    title: isEdit ? 'تعديل الموقع' : 'إضافة موقع',
     body: `
-      <div class="form-row"><label>اسم الموقع</label><input id="s-name" placeholder="مثال: موقع التجمع الخامس"></div>
+      <div class="form-row"><label>اسم الموقع</label><input id="s-name" value="${esc(s0?.name || '')}" placeholder="مثال: موقع التجمع الخامس"></div>
       <div class="form-2">
-        <div class="form-row"><label>خط العرض (lat)</label><input id="s-lat" inputmode="decimal" placeholder="30.0086"></div>
-        <div class="form-row"><label>خط الطول (lon)</label><input id="s-lon" inputmode="decimal" placeholder="31.4913"></div>
+        <div class="form-row"><label>خط العرض (lat)</label><input id="s-lat" value="${s0?.lat ?? ''}" inputmode="decimal" placeholder="30.0086"></div>
+        <div class="form-row"><label>خط الطول (lon)</label><input id="s-lon" value="${s0?.lon ?? ''}" inputmode="decimal" placeholder="31.4913"></div>
       </div>
       <button class="btn btn-ghost btn-sm" id="s-loc" type="button">استخدم موقعي الحالي</button>
       <div class="form-2">
-        <div class="form-row"><label>نطاق البصمة (متر)</label><input id="s-radius" type="number" value="150"></div>
-        <div class="form-row"><label>سماحية التأخير (دقيقة)</label><input id="s-grace" type="number" value="15"></div>
+        <div class="form-row"><label>نطاق البصمة (متر)</label><input id="s-radius" type="number" value="${s0?.radius ?? 150}"></div>
+        <div class="form-row"><label>سماحية التأخير (دقيقة)</label><input id="s-grace" type="number" value="${s0?.shift_grace ?? 15}"></div>
       </div>
       <div class="form-2">
-        <div class="form-row"><label>بداية الشيفت</label><input id="s-start" type="time" value="09:00"></div>
-        <div class="form-row"><label>نهاية الشيفت</label><input id="s-end" type="time" value="17:00"></div>
+        <div class="form-row"><label>بداية الشيفت</label><input id="s-start" type="time" value="${esc(s0?.shift_start || '09:00')}"></div>
+        <div class="form-row"><label>نهاية الشيفت</label><input id="s-end" type="time" value="${esc(s0?.shift_end || '17:00')}"></div>
       </div>
-      <p class="small muted">الموظف مايقدرش يبصم بره النطاق ده في التطبيق.</p>`,
-    footer: `<button class="btn btn-ghost" data-c>إلغاء</button><button class="btn btn-primary" data-ok>حفظ الموقع</button>`
+      <label class="small" style="display:flex;align-items:center;gap:8px;margin-top:6px">
+        <input type="checkbox" id="s-strict" ${s0?.strict === false ? '' : 'checked'}> امنع البصمة بره النطاق</label>
+      <p class="small muted">${isEdit ? 'التعديل بيوصل للموظفين على طول: النطاق والشيفت بيتحسبوا على البصمات الجديدة.' : 'الموظف مايقدرش يبصم بره النطاق ده في التطبيق.'}</p>`,
+    footer: `<button class="btn btn-ghost" data-c>إلغاء</button><button class="btn btn-primary" data-ok>${isEdit ? 'حفظ التعديل' : 'حفظ الموقع'}</button>`
   });
   m.root.querySelector('[data-c]').onclick = m.close;
   m.root.querySelector('#s-loc').onclick = () => {
@@ -448,20 +475,29 @@ function addSite() {
     const name = $('#s-name', m.root).value.trim();
     if (!name) return toast('اكتب اسم الموقع', true);
     const body = {
-      company_id: store.company.id, name,
+      name,
       lat: Number($('#s-lat', m.root).value) || null,
       lon: Number($('#s-lon', m.root).value) || null,
       radius: Number($('#s-radius', m.root).value) || 150,
       shift_start: $('#s-start', m.root).value || null,
       shift_end: $('#s-end', m.root).value || null,
       shift_grace: Number($('#s-grace', m.root).value) || 0,
-      strict: true, deleted: false
+      strict: $('#s-strict', m.root).checked
     };
     ev.target.disabled = true;
     try {
-      if (store.demo) store.sites.push({ id: 's' + Date.now(), ...body });
-      else { const rows = await sb.rest('sites', { method: 'POST', body, prefer: 'return=representation' }); store.sites.push(rows[0]); }
-      m.close(); toast('تمت إضافة الموقع'); document.dispatchEvent(new CustomEvent('data-changed'));
+      if (store.demo) {
+        if (isEdit) Object.assign(s0, body);
+        else store.sites.push({ id: 's' + Date.now(), ...body, deleted: false });
+      } else if (isEdit) {
+        const rows = await sb.rest('sites?id=eq.' + s0.id, { method: 'PATCH', body, prefer: 'return=representation' });
+        Object.assign(s0, rows[0] || body);
+      } else {
+        const rows = await sb.rest('sites', { method: 'POST', body: { ...body, company_id: store.company.id, deleted: false }, prefer: 'return=representation' });
+        store.sites.push(rows[0]);
+      }
+      m.close(); toast(isEdit ? 'تم حفظ تعديلات الموقع' : 'تمت إضافة الموقع');
+      document.dispatchEvent(new CustomEvent('data-changed'));
     } catch (e) { ev.target.disabled = false; toast('تعذر الحفظ: ' + e.message, true); }
   };
 }
@@ -700,10 +736,51 @@ export const payroll = {
         footer: `<button class="btn btn-ghost" data-c>إغلاق</button><button class="btn btn-primary" data-p>طباعة</button>`
       });
       m.root.querySelector('[data-c]').onclick = m.close;
-      m.root.querySelector('[data-p]').onclick = () => window.print();
+      m.root.querySelector('[data-p]').onclick = () => { m.close(); printPayslip(r, payroll.state.ym); };
     });
   }
 };
+
+function payslipFor(workerId, ym = payroll.state.ym) {
+  const row = payroll.calc(ym).find(r => r.w.id === workerId);
+  if (!row) return toast('مفيش بيانات راتب للموظف ده في الشهر ده', true);
+  printPayslip(row, ym);
+}
+
+function printPayslip(r, ym) {
+  const area = document.getElementById('print-area');
+  const line = (k, v, strong) => `<tr><td>${esc(k)}</td><td class="num" style="${strong ? 'font-weight:800' : ''}">${v}</td></tr>`;
+  area.innerHTML = `
+    <div class="ps">
+      <div class="ps-head">
+        <div><div class="ps-co">${esc(store.company?.name || 'حضوري')}</div>
+          <div class="ps-sub">قسيمة راتب — ${esc(fmt.monthLabel(ym))}</div></div>
+        <div class="ps-logo">حضوري</div>
+      </div>
+      <table class="ps-info"><tbody>
+        <tr><td>الموظف: <b>${esc(r.w.name)}</b></td><td>الكود: <b>${esc(r.w.code || '—')}</b></td></tr>
+        <tr><td>الوظيفة: <b>${esc(r.w.trade || '—')}</b></td><td>الموقع: <b>${esc(siteName(r.w.site_id))}</b></td></tr>
+      </tbody></table>
+      <div class="ps-cols">
+        <table class="ps-tab"><thead><tr><th colspan="2">المستحقات</th></tr></thead><tbody>
+          ${line('الأجر الشهري', fmt.money(r.wage))}
+          ${line('أيام الحضور', fmt.num(r.days))}
+        </tbody></table>
+        <table class="ps-tab"><thead><tr><th colspan="2">الاستقطاعات</th></tr></thead><tbody>
+          ${line('خصم الغياب (' + fmt.num(r.absent) + ' يوم)', r.absenceDed ? '-' + fmt.money(r.absenceDed) : '—')}
+          ${line('خصم التأخير', r.lateDed ? '-' + fmt.money(r.lateDed) : '—')}
+          ${line('تأمينات اجتماعية ١١٪', r.insurance ? '-' + fmt.money(r.insurance) : '—')}
+          ${line('ضريبة كسب عمل', r.tax ? '-' + fmt.money(r.tax) : '—')}
+        </tbody></table>
+      </div>
+      <table class="ps-tab ps-net"><tbody>${line('الصافي المستحق', fmt.money(r.net), true)}</tbody></table>
+      <p class="ps-note">حساب تقديري مبني على الحضور المسجّل: خصم الغياب = الأجر ÷ ٣٠ × أيام الغياب، والتأخير بأجر الدقيقة. راجع الأرقام قبل الصرف.</p>
+      <div class="ps-sign"><div>توقيع الموظف</div><div>توقيع الإدارة</div></div>
+      <div class="ps-foot">صدر من لوحة تحكم حضوري · ${esc(fmt.fullDate(new Date()))}</div>
+    </div>`;
+  window.print();
+  setTimeout(() => { area.innerHTML = ''; }, 800);
+}
 
 function egyptTax(annual) {
   const brackets = [[40000, 0], [55000, 0.10], [70000, 0.15], [200000, 0.20], [400000, 0.225], [1200000, 0.25], [Infinity, 0.275]];
