@@ -252,6 +252,6 @@ td.num,th.num{font-variant-numeric:tabular-nums}
 }
 
 /* money: sign always sits to the left of the amount */
-.mny{display:inline-flex;flex-direction:row;align-items:baseline;gap:3px;white-space:nowrap}
+.mny{display:inline-flex;flex-direction:row;align-items:baseline;gap:3px;white-space:nowrap;direction:ltr}
 .mny i{font-style:normal}
 .mny bdi{unicode-bidi:isolate}
