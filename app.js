@@ -1,5 +1,5 @@
 import { store, sb, loadAll, fmt, $, $$, toast, CONFIG, setGeminiKey } from './core.js';
-import { dashboard, attendance, employees, sites, requests, reports, payroll, assistant, settings } from './views.js?v=103';
+import { dashboard, attendance, employees, sites, requests, reports, payroll, assistant, settings } from './views.js?v=104';
 
 const VIEWS = { dashboard, attendance, employees, sites, requests, reports, payroll, assistant, settings };
 

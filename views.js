@@ -750,8 +750,11 @@ function payslipFor(workerId, ym = payroll.state.ym) {
 function printPayslip(r, ym) {
   const area = document.getElementById('print-area');
   const line = (k, v, strong) => `<tr><td>${esc(k)}</td><td class="num" style="${strong ? 'font-weight:800' : ''}">${v}</td></tr>`;
+  const demoMark = store.demo
+    ? '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none"><span style="transform:rotate(-24deg);font-size:64px;font-weight:900;color:rgba(163,22,42,.12);letter-spacing:4px">نسخة تجريبية</span></div>'
+    : '';
   area.innerHTML = `
-    <div class="ps">
+    <div class="ps" style="position:relative">${demoMark}
       <div class="ps-head">
         <div><div class="ps-co">${esc(store.company?.name || 'حضوري')}</div>
           <div class="ps-sub">قسيمة راتب — ${esc(fmt.monthLabel(ym))}</div></div>
