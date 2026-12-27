@@ -778,8 +778,8 @@ function printPayslip(r, ym) {
       <div class="ps-sign"><div>توقيع الموظف</div><div>توقيع الإدارة</div></div>
       <div class="ps-foot">صدر من لوحة تحكم حضوري · ${esc(fmt.fullDate(new Date()))}</div>
     </div>`;
+  window.addEventListener('afterprint', () => { area.innerHTML = ''; }, { once: true });
   window.print();
-  setTimeout(() => { area.innerHTML = ''; }, 800);
 }
 
 function egyptTax(annual) {
